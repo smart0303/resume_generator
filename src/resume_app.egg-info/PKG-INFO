@@ -1,0 +1,141 @@
+Metadata-Version: 2.4
+Name: resume-app
+Version: 0.1.0
+Summary: Tailor resume experience bullets to a job description (DOCX/PDF in, DOCX out)
+Requires-Python: >=3.11
+Description-Content-Type: text/markdown
+Requires-Dist: fastapi>=0.115.0
+Requires-Dist: uvicorn[standard]>=0.32.0
+Requires-Dist: python-multipart>=0.0.12
+Requires-Dist: python-docx>=1.1.2
+Requires-Dist: pymupdf>=1.24.0
+Requires-Dist: openai>=1.57.0
+Requires-Dist: pydantic>=2.10.0
+Requires-Dist: pydantic-settings>=2.6.0
+
+# Resume tailor
+
+Python service that tailors **experience bullet points** on a resume to a specific **job description** using the **OpenAI API**. Users upload a **DOCX** or **PDF** resume and paste a job description in the web dashboard; the app returns a **DOCX** download.
+
+## Features
+
+- **DOCX path:** Detects bullets under an Experience-style section (including bullets inside tables), rewrites their text with the model, and saves a new DOCX while keeping **paragraph layout and list formatting** and cloning **run styling** from the first original run of each bullet.
+- **PDF path:** Extracts text with PyMuPDF, uses the model to isolate experience bullets, rewrites them, and builds a **new** DOCX (original PDF layout is not preserved; see [Limitations](#limitations)).
+- **Dashboard:** `GET /` serves a small upload form; `POST /api/tailor` returns the tailored file.
+- **Prompting:** JSON-shaped responses, factual-accuracy instructions, optional retry; falls back to original bullets if the model twice returns an invalid payload.
+
+## Requirements
+
+- **Python 3.11+**
+- An **OpenAI API key** with access to the configured chat model
+
+## Installation
+
+From the repository root:
+
+```bash
+python -m venv .venv
+```
+
+**Windows (PowerShell):**
+
+```powershell
+.\.venv\Scripts\pip install -e .
+```
+
+**macOS / Linux:**
+
+```bash
+source .venv/bin/activate
+pip install -e .
+```
+
+Alternatively, install dependencies only:
+
+```bash
+pip install -r requirements.txt
+```
+
+Then ensure `src` is on `PYTHONPATH` if you do not use editable install, for example:
+
+```bash
+set PYTHONPATH=src   # Windows CMD
+export PYTHONPATH=src  # Unix
+```
+
+## Configuration
+
+Copy `env.example` to `.env` in the project root (or set variables in your environment):
+
+| Variable | Required | Description |
+|----------|----------|-------------|
+| `OPENAI_API_KEY` | Yes | OpenAI API key |
+| `OPENAI_MODEL` | No | Default: `gpt-4o-mini` |
+
+`pydantic-settings` loads `.env` automatically when the app runs.
+
+## Running the app
+
+**Uvicorn (recommended for development):**
+
+```bash
+uvicorn resume_app.main:app --reload --host 127.0.0.1 --port 8000
+```
+
+**Console entry point** (defined in `pyproject.toml`):
+
+```bash
+resume-app
+```
+
+This starts Uvicorn on `0.0.0.0:8000` without reload.
+
+Open **http://127.0.0.1:8000/** in a browser, upload a `.docx` or `.pdf`, paste the job description, and submit. The tailored file downloads as `tailored_resume.docx`.
+
+**Health check:** `GET http://127.0.0.1:8000/health`
+
+## API
+
+### `POST /api/tailor`
+
+Multipart form:
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `resume` | file | `.docx` or `.pdf` |
+| `job_description` | string | Min length 20 characters |
+
+**Success:** `200` with body = DOCX bytes.
+
+**Response headers (informative):**
+
+- `X-Bullets-Rewritten` — number of bullets updated (or extracted+rewritten for PDF).
+- `X-Source-Format` — `docx` or `pdf`.
+- `X-Processor-Note` — optional short message (e.g. PDF layout note or “no bullets detected”).
+
+**Errors:** `400` (bad input / unsupported type), `503` (e.g. missing API key).
+
+## Project layout
+
+```text
+src/resume_app/
+  main.py                 # FastAPI app, static dashboard
+  config.py               # Settings from environment / .env
+  models/                 # Pydantic schemas
+  docx/                   # Block iteration, experience detection, paragraph edits
+  parsers/                # PDF text extraction
+  services/
+    llm.py                # OpenAI calls and JSON contracts
+    processor.py          # DOCX vs PDF orchestration
+static/                   # Dashboard HTML, CSS, JS
+```
+
+## Limitations
+
+- **PDF:** Output is a **new** Word document; typography and geometry of the PDF are **not** carried over. The UI and response headers explain this.
+- **DOCX section detection** uses heuristics (section titles such as “Experience” / “Work experience”, then list bullets until the next major section). Unusual templates may need tuning in `docx/experience_section.py`.
+- **Run-level styling:** Each updated bullet uses one run; styling is taken from the **first** run of the original bullet. Bullets that intentionally mixed multiple fonts in one line may simplify to a single style.
+
+## License
+
+Specify your license here if you add one.

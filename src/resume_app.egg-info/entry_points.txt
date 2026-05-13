@@ -1,0 +1,2 @@
+[console_scripts]
+resume-app = resume_app.main:run
